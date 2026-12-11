@@ -1,3 +1,5 @@
+mod legacy_link;
+pub use legacy_link::{scan_legacy, LegacyCandidate, LegacyPreview};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -45,6 +47,8 @@ pub struct Material {
     pub saved_name: String,
     pub bytes: u64,
     pub sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub legacy_location: Option<String>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -53,6 +57,8 @@ pub struct Snapshot {
     pub courses: Vec<Course>,
     pub tasks: Vec<Task>,
     pub materials: Vec<Material>,
+    #[serde(default, skip_deserializing)]
+    pub legacy_unavailable: bool,
     schema: u32,
     next: u64,
 }
@@ -63,6 +69,7 @@ impl Default for Snapshot {
             courses: vec![],
             tasks: vec![],
             materials: vec![],
+            legacy_unavailable: false,
             schema: 1,
             next: 1,
         }
@@ -83,6 +90,7 @@ pub struct ImportResult {
 pub struct Store {
     root: PathBuf,
     data: Snapshot,
+    linked: legacy_link::Linked,
 }
 
 fn e(err: impl std::fmt::Display) -> String {
@@ -355,10 +363,18 @@ impl Store {
             Err(x) => return Err(e(x)),
         };
         validate(&data)?;
-        Ok(Self { root, data })
+        let mut store = Self {
+            root,
+            data,
+            linked: Default::default(),
+        };
+        store.load_link();
+        Ok(store)
     }
     pub fn snapshot(&self) -> Snapshot {
-        self.data.clone()
+        let mut snapshot = self.data.clone();
+        self.add_linked_rows(&mut snapshot);
+        snapshot
     }
     pub fn root(&self) -> &Path {
         &self.root
@@ -491,6 +507,9 @@ impl Store {
         safe_dir(&self.root, &course_rel(s, c))
     }
     pub fn reveal_path(&self, id: &str) -> R<PathBuf> {
+        if let Some(path) = self.linked_file(id) {
+            return path;
+        }
         let m = self
             .data
             .materials
@@ -578,6 +597,7 @@ impl Store {
                     saved_name,
                     bytes,
                     sha256: sum,
+                    legacy_location: None,
                 });
             }
             self.write(d)

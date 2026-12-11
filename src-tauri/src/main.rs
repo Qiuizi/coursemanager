@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-use coursemanager_core::{intake, old_preview, ImportResult, LegacySemester, Snapshot, Store};
+use coursemanager_core::{
+    intake, scan_legacy, ImportResult, LegacyCandidate, LegacyPreview, Snapshot, Store,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, File, OpenOptions},
@@ -18,7 +20,7 @@ type State = Arc<Shared>;
 struct Shared {
     repo: Mutex<Store>,
     files: Mutex<Option<Pending>>,
-    legacy: Mutex<Option<(u64, Vec<LegacySemester>)>>,
+    legacy: Mutex<Option<(u64, LegacyCandidate)>>,
     seq: AtomicU64,
     _lock: File,
 }
@@ -41,7 +43,7 @@ struct FileDraft {
 #[derive(Clone, Serialize)]
 struct LegacyDraft {
     token: u64,
-    semesters: Vec<LegacySemester>,
+    preview: LegacyPreview,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -186,31 +188,50 @@ async fn choose_legacy(app: AppHandle) -> R<Option<LegacyDraft>> {
         else {
             return Ok(None);
         };
-        let rows = old_preview(&folder)?;
+        let candidate = scan_legacy(&folder)?;
+        let preview = candidate.preview();
         let token = s.seq.fetch_add(1, Ordering::Relaxed);
-        *s.legacy.lock().map_err(err)? = Some((token, rows.clone()));
-        Ok(Some(LegacyDraft {
-            token,
-            semesters: rows,
-        }))
+        *s.legacy.lock().map_err(err)? = Some((token, candidate));
+        Ok(Some(LegacyDraft { token, preview }))
     })
     .await
 }
 #[tauri::command]
-async fn import_legacy(app: AppHandle, token: u64) -> R<usize> {
+async fn import_legacy(app: AppHandle, token: u64) -> R<LegacyPreview> {
     let s = state(&app);
     background(move || {
         let mut repo = s.repo.lock().map_err(err)?;
         let mut p = s.legacy.lock().map_err(err)?;
-        let (_, rows) = p
-            .as_ref()
-            .filter(|(id, _)| *id == token)
-            .ok_or("旧工作区预览已过期")?;
-        let count = repo.old_apply(rows)?;
-        *p = None;
-        Ok(count)
+        if !p.as_ref().is_some_and(|(id, _)| *id == token) {
+            return Err("旧工作区预览已过期".into());
+        }
+        let (_, plan) = p.take().ok_or("旧工作区预览已过期")?;
+        repo.connect_legacy(plan)
     })
     .await
+}
+#[tauri::command]
+async fn refresh_legacy(app: AppHandle) -> R<Snapshot> {
+    let s = state(&app);
+    background(move || {
+        let mut repo = s.repo.lock().map_err(err)?;
+        repo.refresh_legacy()?;
+        Ok(repo.snapshot())
+    })
+    .await
+}
+fn open_locked(root: &Path) -> R<(Store, File)> {
+    fs::create_dir_all(root).map_err(err)?;
+    let lock = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(root.join("coursemanager.lock"))
+        .map_err(err)?;
+    lock.try_lock()
+        .map_err(|_| "请关闭另一个 CourseManager 窗口，再试一次".to_owned())?;
+    Ok((Store::open(root)?, lock))
 }
 fn explorer(path: &Path, select: bool) -> R<()> {
     #[cfg(windows)]
@@ -254,16 +275,7 @@ fn main() {
                 .map(PathBuf::from)
                 .map(Ok)
                 .unwrap_or_else(|| app.path().app_local_data_dir())?;
-            fs::create_dir_all(&root)?;
-            let lock = OpenOptions::new()
-                .create(true)
-                .truncate(false)
-                .read(true)
-                .write(true)
-                .open(root.join("coursemanager.lock"))?;
-            lock.try_lock()
-                .map_err(|_| std::io::Error::other("资料库已在另一窗口打开"))?;
-            let repo = Store::open(&root).map_err(std::io::Error::other)?;
+            let (repo, lock) = open_locked(&root).map_err(std::io::Error::other)?;
             app.manage(Arc::new(Shared {
                 repo: Mutex::new(repo),
                 files: Mutex::new(None),
@@ -295,9 +307,15 @@ fn main() {
             import_files,
             choose_legacy,
             import_legacy,
+            refresh_legacy,
             locate_asset,
             locate_home
         ])
         .run(tauri::generate_context!())
-        .expect("CourseManager failed to launch");
+        .unwrap_or_else(|e| {
+            rfd::MessageDialog::new()
+                .set_title("无法打开 CourseManager")
+                .set_description(e.to_string())
+                .show();
+        });
 }

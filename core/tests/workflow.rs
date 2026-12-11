@@ -113,3 +113,87 @@ fn rejects_legacy_traversal() {
     .unwrap();
     assert!(old_preview(t.path()).is_err());
 }
+
+#[test]
+fn connects_and_refreshes_legacy_read_only() {
+    use coursemanager_core::scan_legacy;
+    use std::fs;
+    let old = tempfile::tempdir().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let semester = old.path().join("Term");
+    let materials = semester.join("Algorithms/Notes");
+    let inbox = semester.join("_INBOX/Algorithms");
+    fs::create_dir_all(&materials).unwrap();
+    fs::create_dir_all(&inbox).unwrap();
+    fs::write(
+        old.path().join("workspace.json"),
+        r#"{"Semesters":[{"Name":"Year 2","Folder":"Term"}]}"#,
+    )
+    .unwrap();
+    fs::write(
+        semester.join("semester.json"),
+        r#"{"Courses":[{"Name":"Algorithms"}]}"#,
+    )
+    .unwrap();
+    let file = materials.join("handout.txt");
+    fs::write(&file, b"original bytes").unwrap();
+    fs::write(inbox.join("problem.txt"), b"pending").unwrap();
+    fs::write(materials.join(".secrets"), b"ignored").unwrap();
+    let mut store = Store::open(data.path()).unwrap();
+    let plan = scan_legacy(old.path()).unwrap();
+    assert_eq!(plan.preview().files, 2);
+    assert_eq!(plan.preview().skipped, 1);
+    store.connect_legacy(plan).unwrap();
+    let before = store.snapshot();
+    assert_eq!(before.courses.len(), 1);
+    assert_eq!(before.materials.len(), 2);
+    let row = before
+        .materials
+        .iter()
+        .find(|m| m.name == "handout.txt")
+        .unwrap();
+    assert_eq!(
+        store.reveal_path(&row.id).unwrap(),
+        file.canonicalize().unwrap()
+    );
+    assert_eq!(row.legacy_location.as_deref(), Some("Notes / handout.txt"));
+    let mut reopened = Store::open(data.path()).unwrap();
+    assert_eq!(reopened.snapshot().materials.len(), 2);
+    assert!(reopened.snapshot().materials.iter().any(|m| m.id == row.id));
+    let renamed = materials.join("renamed.txt");
+    fs::rename(&file, &renamed).unwrap();
+    assert!(reopened.reveal_path(&row.id).is_err());
+    reopened.refresh_legacy().unwrap();
+    assert!(!reopened.snapshot().materials.iter().any(|m| m.id == row.id));
+    assert_eq!(fs::read(renamed).unwrap(), b"original bytes");
+    let stored = fs::read_to_string(data.path().join("coursemanager.json")).unwrap();
+    assert!(!stored.contains("renamed.txt"));
+    fs::rename(
+        old.path().join("workspace.json"),
+        old.path().join("offline.json"),
+    )
+    .unwrap();
+    let offline = Store::open(data.path()).unwrap().snapshot();
+    assert!(offline.legacy_unavailable);
+    assert_eq!(offline.courses.len(), 1);
+    assert!(offline.materials.is_empty());
+}
+
+#[test]
+fn rejects_unsafe_legacy_course_name_before_indexing() {
+    use coursemanager_core::scan_legacy;
+    use std::fs;
+    let old = tempfile::tempdir().unwrap();
+    fs::create_dir(old.path().join("Term")).unwrap();
+    fs::write(
+        old.path().join("workspace.json"),
+        r#"{"Semesters":[{"Name":"Year 2","Folder":"Term"}]}"#,
+    )
+    .unwrap();
+    fs::write(
+        old.path().join("Term/semester.json"),
+        r#"{"Courses":[{"Name":".."}]}"#,
+    )
+    .unwrap();
+    assert!(scan_legacy(old.path()).is_err());
+}

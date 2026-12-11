@@ -6,3 +6,7 @@
 *.log
 .env*
 coursemanager.json
+legacy-link.json
+/Local-Data/
+/Open-CourseManager.cmd
+/Open-Legacy-Features.cmd

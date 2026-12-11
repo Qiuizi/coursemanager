@@ -37,20 +37,20 @@ function nav(){
   $('courses').innerHTML=db().semesters.map(s=>{
     const courses=db().courses.filter(c=>c.semesterId===s.id);
     return '<div class="sem"><span>'+E(s.name)+'</span><button type="button" data-add-course="'+E(s.id)+'" class="icon-button" title="新建课程" aria-label="在 '+E(s.name)+' 新建课程">＋</button></div>'+
-      courses.map(c=>'<button class="course" type="button" data-course="'+E(c.id)+'"'+(state.course===c.id?' aria-current="page"':'')+'>'+E(c.name)+'</button>').join('');
+      courses.map(c=>'<button class="course" type="button" data-course="'+E(c.id)+'"'+(state.course===c.id?' aria-current="page"':'')+'><span class="course-label" title="'+E(c.name)+'">'+E(c.name)+'</span></button>').join('');
   }).join('');
   $('scope').textContent = current() ? (db().semesters.find(s => s.id===current().semesterId)?.name ?? '')+' / '+current().name : '课程工作台';
 }
 function matching(items,title){
   const q=state.query.trim().toLowerCase();
-  return items.filter(x=>(!state.course||x.courseId===state.course) && (!q||[title(x),courseTitle(x.courseId)].join(' ').toLowerCase().includes(q)));
+  return items.filter(x=>(!state.course||x.courseId===state.course) && (!q||[title(x),courseTitle(x.courseId),x.legacyLocation??''].join(' ').toLowerCase().includes(q)));
 }
 function materialRows(list) {
   return list.map(m=>{
     const extension=m.name.includes('.') ? m.name.split('.').at(-1).slice(0,6).toUpperCase() : 'FILE';
     return '<div class="row"><span class="file-icon" aria-hidden="true">'+E(extension)+'</span><div class="row-main"><strong>'+E(m.name)+'</strong>'+
-      '<div class="meta">'+E(courseTitle(m.courseId))+' · '+E(size(m.bytes))+'</div></div>'+
-      '<button type="button" class="light-link" data-locate="'+E(m.id)+'" aria-label="定位 '+E(m.name)+'">定位 ↗</button></div>';
+      '<div class="meta">'+E(m.legacyLocation ? '旧资料库 / '+m.legacyLocation : courseTitle(m.courseId))+' &nbsp; '+E(size(m.bytes))+'</div></div>'+
+      '<button type="button" class="light-link" data-locate="'+E(m.id)+'" aria-label="定位 '+E(m.name)+'">定位</button></div>';
   }).join('');
 }
 function taskRows(list) {
@@ -67,18 +67,20 @@ function panel(title, actions, content){
 function blank(msg,action=''){return '<div class="empty"><span>'+msg+'</span>'+action+'</div>';}
 function render(){
   nav();
+  const displayRefresh=Boolean(db().legacyUnavailable || db().materials.some(m=>m.legacyLocation));
+  if($('refresh-legacy')) $('refresh-legacy').hidden=!displayRefresh;
   const mats=matching(db().materials,m=>m.name).reverse();
   const tasks=matching(db().tasks,t=>t.title).sort((a,b)=>Number(a.done)-Number(b.done)||(a.due??'9999').localeCompare(b.due??'9999')||a.title.localeCompare(b.title));
   const scopeTasks=db().tasks.filter(x=>!state.course||x.courseId===state.course);
   const scopeMaterials=db().materials.filter(x=>!state.course||x.courseId===state.course);
   let title=current()?.name ?? ({dashboard:'课程工作台',materials:'资料',tasks:'待办'}[state.page]);
-  let hint=current()?'查看本课程的资料和截止日期。':({dashboard:'按学期和课程收纳资料，安排下一项待办。',materials:'搜索已归入资料库的副本。',tasks:'按截止日期排列，复查已完成事项。'}[state.page]);
+  let hint=current()?'':({dashboard:'按学期和课程收纳资料，安排下一项待办。',materials:'搜索已归入资料库的副本。',tasks:'按截止日期排列，复查已完成事项。'}[state.page]);
   const listMaterial=(cap)=>mats.length?materialRows(mats.slice(0,cap)):blank(state.query?'没有匹配的资料。':'还没有资料。可以将文件拖入窗口。',state.query?'':button('选择文件','pick'));
   const listTask=(cap)=>tasks.length?taskRows(tasks.slice(0,cap)):blank(state.query?'没有匹配的待办。':'还没有待办。',state.query?'':button('新建待办','task'));
-  let out='<div class="intro"><div><h1>'+E(title)+'</h1><p>'+E(hint)+'</p></div>'+
+  let out='<div class="intro"><div><h1>'+E(title)+'</h1></div>'+
     (db().courses.length && (state.course||state.page==='tasks')?button('＋ 待办','task'):'')+'</div>';
   if(!db().semesters.length && !state.query){
-    out+='<section class="welcome"><h2>先建一个学期</h2><p>新增学期和课程，就可以收资料、记作业。旧工作区可以只导入课程结构，原文件不会动。</p>'+button('新建学期','semester','primary')+'</section>';
+    out+='<section class="welcome"><h2>先建一个学期</h2><p>新增学期和课程，就可以收资料、记作业。也可以连接旧资料库。</p>'+button('新建学期','semester','primary')+'</section>';
   } else if(state.page==='dashboard' || state.course || state.query){
     out+='<div class="summary"><div class="metric"><span>'+(state.course?'课程资料':'课程')+'</span><strong>'+(state.course?scopeMaterials.length:db().courses.length)+'</strong></div>'+
     '<div class="metric"><span>待完成</span><strong>'+scopeTasks.filter(t=>!t.done).length+'</strong></div>'+
@@ -144,11 +146,12 @@ async function pick(){
 async function legacy(){
   const draft=await invoke('choose_legacy');
   if(!draft)return;
-  if(!draft.semesters.length){tell('旧工作区没有可导入的学期。');return;}
-  const rows=draft.semesters.map(s=>'<li><strong>'+E(s.name)+'</strong> · '+s.courses.length+' 门课<br><span class="note">'+E(s.courses.join('、'))+'</span></li>').join('');
-  show('导入旧课程结构','<p class="note">只导入学期和课程名称，不搬动资料、不修改旧工作区。</p><ul>'+rows+'</ul>','导入结构',async()=>{
-    const count=await invoke('import_legacy',{token:draft.token});
-    await refresh();tell('已加入 '+count+' 门课程');
+  const info=draft.preview;
+  if(!info.semesters.length){tell('旧工作区没有可导入的学期。');return;}
+  const rows=info.semesters.map(s=>'<li><strong>'+E(s.name)+'</strong> · '+s.courses.length+' 门课<br><span class="note">'+E(s.courses.join('、'))+'</span></li>').join('');
+  show('连接旧资料库','<p class="note">找到 '+info.files+' 个课程资料。仅在原位置建立只读索引，不搬动文件。'+(info.skipped?' 已忽略 '+info.skipped+' 个隐藏、内部或链接条目。':'')+'</p><ul>'+rows+'</ul>','连接资料库',async()=>{
+    const result=await invoke('import_legacy',{token:draft.token});
+    await refresh();tell('已连接 '+result.files+' 个旧资料');
   });
 }
 function go(page,course=''){state.page=page;state.course=course;state.query='';$('search').value='';render();}
@@ -156,6 +159,7 @@ function check(promise){promise.catch(e=>tell(e?.message??String(e),true));}
 $('new-sem').onclick=semester;
 $('pick').onclick=()=>check(pick());
 $('legacy').onclick=()=>check(legacy());
+if($('refresh-legacy')) $('refresh-legacy').onclick=()=>check(invoke('refresh_legacy').then(data=>{state.data=data;render();tell('旧资料已刷新');}));
 $('locate-home').onclick=()=>check(invoke('locate_home'));
 $('search').addEventListener('input',e=>{state.query=e.target.value;render();});
 $('tabs').onclick=e=>{const b=e.target.closest('[data-go]');if(b)go(b.dataset.go);};
@@ -192,5 +196,5 @@ $('modal-form').onsubmit=async e=>{
 if(bridge){
   check(bridge.event.listen('coursemanager-files',e=>assign(e.payload)));
   check(bridge.event.listen('coursemanager-error',e=>tell(e.payload,true)));
-  check(refresh());
+  check(refresh().then(()=>{if(db().legacyUnavailable)tell('旧资料库暂不可用。请确认目录还在，再重新连接。',true);}));
 }else{render();tell('这是界面预览。文件和持久化请在 CourseManager.exe 中使用。');}

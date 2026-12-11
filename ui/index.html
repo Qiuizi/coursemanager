@@ -3,30 +3,42 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light">
+<meta name="color-scheme" content="light dark">
 <title>CourseManager</title>
 <link rel="stylesheet" href="./app.css">
 </head>
 <body>
+<svg class="icon-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="i-grid" viewBox="0 0 20 20"><rect x="3" y="3" width="5.5" height="5.5" rx="1.3"/><rect x="11.5" y="3" width="5.5" height="5.5" rx="1.3"/><rect x="3" y="11.5" width="5.5" height="5.5" rx="1.3"/><rect x="11.5" y="11.5" width="5.5" height="5.5" rx="1.3"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 20 20"><path d="M2.8 5.8c0-1 .8-1.8 1.8-1.8h3.8l1.4 1.6h5.6c1 0 1.8.8 1.8 1.8v6.8c0 1-.8 1.8-1.8 1.8H4.6c-1 0-1.8-.8-1.8-1.8z"/></symbol>
+  <symbol id="i-task" viewBox="0 0 20 20"><rect x="3.3" y="3.3" width="13.4" height="13.4" rx="3"/><path d="m6.9 10 2 2 4.4-4.4"/></symbol>
+  <symbol id="i-migrate" viewBox="0 0 20 20"><path d="M10 3.2v9m-3.2-3.1 3.2 3.2 3.2-3.2M3.5 12v3c0 1 .8 1.8 1.8 1.8h9.4c1 0 1.8-.8 1.8-1.8v-3"/></symbol>
+  <symbol id="i-reload" viewBox="0 0 20 20"><path d="M15.9 8.5A6.1 6.1 0 1 0 16 12M16 4.5v4h-4"/></symbol>
+  <symbol id="i-search" viewBox="0 0 20 20"><circle cx="8.6" cy="8.6" r="4.8"/><path d="m12.1 12.1 3.7 3.7"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 20 20"><path d="M10 4.4v11.2M4.4 10h11.2"/></symbol>
+  <symbol id="i-close" viewBox="0 0 20 20"><path d="m5.6 5.6 8.8 8.8m0-8.8-8.8 8.8"/></symbol>
+  <symbol id="i-brand" viewBox="0 0 24 24"><path d="M6 6.5h11v12H7.5a2.5 2.5 0 0 1 0-5H17M7.5 13.5 6 14V6.5a2 2 0 0 1 2-2h9M10 8.7h3.6"/></symbol>
+</svg>
 <div class="shell">
   <aside class="sidebar" aria-label="课程导航">
-    <header class="brand"><span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 5.5h8.5A3.5 3.5 0 0 1 18 9v9H8a2 2 0 0 1-2-2zM6 15h12M10 9h4"/></svg></span><span>CourseManager</span></header>
+    <header class="brand"><span class="mark" aria-hidden="true"><svg><use href="#i-brand"/></svg></span><span>CourseManager</span></header>
     <nav id="tabs" class="tabs" aria-label="工作台">
-      <button data-go="dashboard"><span aria-hidden="true">◈</span> 总览</button>
-      <button data-go="materials"><span aria-hidden="true">▤</span> 资料</button>
-      <button data-go="tasks"><span aria-hidden="true">✓</span> 待办</button>
+      <button type="button" data-go="dashboard"><svg aria-hidden="true"><use href="#i-grid"/></svg><span>总览</span></button>
+      <button type="button" data-go="materials"><svg aria-hidden="true"><use href="#i-folder"/></svg><span>资料</span></button>
+      <button type="button" data-go="tasks"><svg aria-hidden="true"><use href="#i-task"/></svg><span>待办</span></button>
     </nav>
-    <div class="section-title"><h2>我的课程</h2><button type="button" class="icon-button" id="new-sem" aria-label="新建学期" title="新建学期">＋</button></div>
+    <div class="section-title"><h2>我的课程</h2><button type="button" class="icon-button" id="new-sem" aria-label="新建学期" title="新建学期"><svg aria-hidden="true"><use href="#i-plus"/></svg></button></div>
     <nav id="courses" class="courses" aria-label="我的课程"></nav>
     <div class="sidebar-bottom">
-      <button id="legacy" type="button" class="quiet-button">导入旧课程结构</button>
-      <button id="locate-home" type="button" class="quiet-button">打开资料库目录 ↗</button>
+      <button id="legacy" type="button" class="quiet-button"><svg aria-hidden="true"><use href="#i-migrate"/></svg><span>连接旧资料库</span></button>
+      <button id="refresh-legacy" type="button" class="quiet-button" hidden><svg aria-hidden="true"><use href="#i-reload"/></svg><span>刷新旧资料</span></button>
+      <button id="locate-home" type="button" class="quiet-button"><svg aria-hidden="true"><use href="#i-folder"/></svg><span>打开资料库目录</span></button>
     </div>
   </aside>
-  <main>
+  <main id="workspace">
     <header class="top"><div id="scope" class="breadcrumb">工作台</div>
       <div class="top-actions">
-        <label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="搜索资料、待办…" aria-label="搜索资料和待办"></label>
+        <label class="search"><svg aria-hidden="true"><use href="#i-search"/></svg><input id="search" type="search" placeholder="搜索资料或待办" aria-label="搜索资料和待办"></label>
         <button id="pick" class="primary" type="button">＋ 收资料</button>
       </div>
     </header>
@@ -36,7 +48,7 @@
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <dialog id="modal" aria-labelledby="modal-title">
   <form id="modal-form">
-    <div class="modal-head"><h2 id="modal-title"></h2><button type="button" class="icon-button" id="close" aria-label="关闭">×</button></div>
+    <div class="modal-head"><h2 id="modal-title"></h2><button type="button" class="icon-button" id="close" aria-label="关闭"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
     <div id="fields" class="fields"></div>
     <p id="modal-error" role="alert" hidden></p>
     <footer><button type="button" class="button" id="cancel">取消</button><button id="confirm" type="submit" class="primary">确定</button></footer>
