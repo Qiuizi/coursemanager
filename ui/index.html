@@ -16,6 +16,9 @@
   <symbol id="i-reload" viewBox="0 0 20 20"><path d="M15.9 8.5A6.1 6.1 0 1 0 16 12M16 4.5v4h-4"/></symbol>
   <symbol id="i-search" viewBox="0 0 20 20"><circle cx="8.6" cy="8.6" r="4.8"/><path d="m12.1 12.1 3.7 3.7"/></symbol>
   <symbol id="i-plus" viewBox="0 0 20 20"><path d="M10 4.4v11.2M4.4 10h11.2"/></symbol>
+  <symbol id="i-ai" viewBox="0 0 20 20"><path d="M11.6 2.8c.6 3.6 1.9 5 5.7 5.8-3.8.7-5.1 2.1-5.7 5.7-.8-3.6-2.1-5-5.8-5.7 3.7-.8 5-2.2 5.8-5.8Z"/><path d="M5.1 11.8v5.3M2.5 14.5h5.2"/></symbol>
+  <symbol id="i-send" viewBox="0 0 20 20"><path d="M10 15V5m-4.3 4.3L10 5l4.3 4.3"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 20 20"><path d="M3.5 6h4m4 0h5m-13 8h7m4 0h2"/><circle cx="9.5" cy="6" r="2"/><circle cx="12.5" cy="14" r="2"/></symbol>
   <symbol id="i-close" viewBox="0 0 20 20"><path d="m5.6 5.6 8.8 8.8m0-8.8-8.8 8.8"/></symbol>
   <symbol id="i-brand" viewBox="0 0 24 24"><path d="M6 6.5h11v12H7.5a2.5 2.5 0 0 1 0-5H17M7.5 13.5 6 14V6.5a2 2 0 0 1 2-2h9M10 8.7h3.6"/></symbol>
 </svg>
@@ -26,6 +29,7 @@
       <button type="button" data-go="dashboard"><svg aria-hidden="true"><use href="#i-grid"/></svg><span>总览</span></button>
       <button type="button" data-go="materials"><svg aria-hidden="true"><use href="#i-folder"/></svg><span>资料</span></button>
       <button type="button" data-go="tasks"><svg aria-hidden="true"><use href="#i-task"/></svg><span>待办</span></button>
+      <button type="button" id="ai-nav" data-go="ai"><svg aria-hidden="true"><use href="#i-ai"/></svg><span>AI 助手</span></button>
     </nav>
     <div class="section-title"><h2>我的课程</h2><button type="button" class="icon-button" id="new-sem" aria-label="新建学期" title="新建学期"><svg aria-hidden="true"><use href="#i-plus"/></svg></button></div>
     <nav id="courses" class="courses" aria-label="我的课程"></nav>
@@ -37,12 +41,59 @@
   </aside>
   <main id="workspace">
     <header class="top"><div id="scope" class="breadcrumb">工作台</div>
-      <div class="top-actions">
+      <div class="top-actions" id="library-tools">
         <label class="search"><svg aria-hidden="true"><use href="#i-search"/></svg><input id="search" type="search" placeholder="搜索资料或待办" aria-label="搜索资料和待办"></label>
         <button id="pick" class="primary" type="button">＋ 收资料</button>
       </div>
     </header>
     <div id="content" class="content"></div>
+    <section id="ai-pane" class="ai-pane" aria-labelledby="ai-title" hidden>
+      <header class="ai-header">
+        <div class="ai-heading">
+          <h1 id="ai-title">AI 助手</h1>
+          <p id="ai-provider" class="ai-provider"><span id="ai-config-dot" aria-hidden="true"></span> <span id="ai-config-text">DeepSeek</span></p>
+        </div>
+        <div class="ai-tools">
+          <button id="ai-new" class="button ai-new" type="button"><svg aria-hidden="true"><use href="#i-plus"/></svg><span>新对话</span></button>
+          <button id="ai-key" class="button ai-key" type="button"><svg aria-hidden="true"><use href="#i-sliders"/></svg><span>API 设置</span></button>
+        </div>
+      </header>
+      <div id="ai-scroller" class="ai-scroll">
+        <div id="ai-config-note" class="ai-config-note" hidden>
+          <p id="ai-config-note-text"></p>
+          <button id="ai-config-action" class="light-link" type="button">配置 API Key</button>
+        </div>
+        <div id="ai-start" class="ai-start">
+          <span class="ai-mark" aria-hidden="true"><svg><use href="#i-ai"/></svg></span>
+          <h2>有什么想弄懂的？</h2>
+          <div class="ai-starters" aria-label="问题示例">
+            <button type="button" data-ai-starter="concept"><strong>讲懂一个概念</strong><span>从直觉到一个具体例子</span></button>
+            <button type="button" data-ai-starter="plan"><strong>排一份复习计划</strong><span>按时间和掌握程度拆任务</span></button>
+            <button type="button" data-ai-starter="question"><strong>分析一道题</strong><span>先给提示，不急着看答案</span></button>
+          </div>
+        </div>
+        <div id="ai-transcript" class="ai-transcript" role="log" aria-live="polite" aria-relevant="additions" aria-label="对话"></div>
+        <p id="ai-progress" class="ai-progress" role="status" hidden>等待 DeepSeek 回复…</p>
+        <div id="ai-request-error" class="ai-request-error" hidden>
+          <p id="ai-error-text" role="alert"></p>
+          <button id="ai-retry" class="button" type="button">重试</button>
+          <button id="ai-edit" class="light-link" type="button">编辑上一条</button>
+        </div>
+        <p id="ai-copy-status" class="sr-only" role="status"></p>
+      </div>
+      <div class="ai-footer">
+        <form id="ai-compose" class="ai-compose" aria-label="发送给 DeepSeek">
+          <label for="ai-message" class="sr-only">你的问题</label>
+          <textarea id="ai-message" maxlength="4000" rows="2" placeholder="输入问题…" aria-describedby="ai-privacy"></textarea>
+          <div class="ai-compose-bar">
+            <label class="ai-model-label"><span class="sr-only">DeepSeek 模型</span><select id="ai-model" disabled><option value="">模型</option></select></label>
+            <span id="ai-count" class="ai-count" aria-hidden="true" hidden></span>
+            <button id="ai-send" class="primary ai-send" type="submit" disabled aria-label="发送" title="发送（Ctrl+Enter）"><svg aria-hidden="true"><use href="#i-send"/></svg><span>发送</span></button>
+          </div>
+        </form>
+        <p id="ai-privacy" class="ai-privacy">仅手动发送的消息和对话上下文会发给 DeepSeek；课程、文件和待办不会自动上传。退出后清空对话。</p>
+      </div>
+    </section>
   </main>
 </div>
 <div id="toast" role="status" aria-live="polite" hidden></div>

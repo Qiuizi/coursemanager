@@ -39,7 +39,7 @@ function nav(){
     return '<div class="sem"><span>'+E(s.name)+'</span><button type="button" data-add-course="'+E(s.id)+'" class="icon-button" title="新建课程" aria-label="在 '+E(s.name)+' 新建课程">＋</button></div>'+
       courses.map(c=>'<button class="course" type="button" data-course="'+E(c.id)+'"'+(state.course===c.id?' aria-current="page"':'')+'><span class="course-label" title="'+E(c.name)+'">'+E(c.name)+'</span></button>').join('');
   }).join('');
-  $('scope').textContent = current() ? (db().semesters.find(s => s.id===current().semesterId)?.name ?? '')+' / '+current().name : '课程工作台';
+  $('scope').textContent = current() ? (db().semesters.find(s => s.id===current().semesterId)?.name ?? '')+' / '+current().name : (state.page==='ai'?'课程工作台 / AI 助手':'课程工作台');
 }
 function matching(items,title){
   const q=state.query.trim().toLowerCase();
@@ -69,6 +69,12 @@ function render(){
   nav();
   const displayRefresh=Boolean(db().legacyUnavailable || db().materials.some(m=>m.legacyLocation));
   if($('refresh-legacy')) $('refresh-legacy').hidden=!displayRefresh;
+  const aiVisible=state.page==='ai';
+  $('workspace').classList.toggle('show-ai',aiVisible);
+  $('library-tools').hidden=aiVisible;
+  $('ai-pane').hidden=!aiVisible;
+  $('content').hidden=aiVisible;
+  if(aiVisible){aiEnter();return;}
   const mats=matching(db().materials,m=>m.name).reverse();
   const tasks=matching(db().tasks,t=>t.title).sort((a,b)=>Number(a.done)-Number(b.done)||(a.due??'9999').localeCompare(b.due??'9999')||a.title.localeCompare(b.title));
   const scopeTasks=db().tasks.filter(x=>!state.course||x.courseId===state.course);
@@ -193,6 +199,198 @@ $('modal-form').onsubmit=async e=>{
   catch(error){modalError(error);}
   finally{state.busy=false;$('confirm').disabled=false;}
 };
+const ai = {
+  status:null, error:'', loading:false, model:'', history:[], busy:false, failed:''
+};
+const aiStarter = Object.freeze({
+  concept:'请用直观解释和一个具体例子讲懂这个概念：',
+  plan:'请帮我安排复习计划。我接下来可用的时间和复习内容是：',
+  question:'请先给我一个思路提示，不要直接给答案。题目是：'
+});
+const aiInput = $('ai-message');
+const aiTranscript = $('ai-transcript');
+const aiScroll = $('ai-scroller');
+
+function aiError(error, fallback){
+  const detail=typeof error==='string'?error:error?.message;
+  return detail ? String(detail).replace(/sk-[A-Za-z0-9_-]{8,}/g,'[已隐藏]').slice(0,300) : fallback;
+}
+function adoptAIStatus(status){
+  ai.status=status;
+  const models=status.models||[];
+  if(!models.some(m=>m.id===ai.model)) ai.model=status.defaultModel||models[0]?.id||'';
+  const select=$('ai-model');
+  const options=models.map(m=>new Option(m.label,m.id));
+  if(!options.length) options.push(new Option('模型',''));
+  select.replaceChildren(...options);
+  if(models.some(m=>m.id===ai.model)) select.value=ai.model;
+  else ai.model=select.value;
+}
+function aiControls(){
+  const ready=Boolean(ai.status?.configured);
+  const atStart=!ai.history.length;
+  $('ai-config-text').textContent=ready?'DeepSeek · 当前会话已配置':'DeepSeek';
+  $('ai-config-dot').classList.toggle('ready',ready);
+  $('ai-config-note').hidden=ready && !ai.error;
+  $('ai-config-note-text').textContent=ai.loading?'正在检查 API 配置…':(ai.error||'使用 AI 助手前，请配置当前会话的 DeepSeek API Key。');
+  const config=$('ai-config-action');
+  config.hidden=ai.loading;
+  config.textContent=ai.error?'重新检查':'配置 API Key';
+  $('ai-start').hidden=!atStart;
+  $('ai-model').disabled=ai.busy||Boolean(ai.failed)||!ai.status?.models?.length;
+  $('ai-key').disabled=ai.busy||ai.loading;
+  $('ai-new').disabled=ai.busy||(atStart&&!aiInput.value);
+  $('ai-send').disabled=!ready||!ai.model||ai.busy||Boolean(ai.failed)||!aiInput.value.trim();
+  $('ai-retry').disabled=!ready||ai.busy;
+  $('ai-progress').hidden=!ai.busy;
+  $('ai-request-error').hidden=!ai.failed;
+  $('ai-error-text').textContent=ai.failed;
+  $('ai-message').readOnly=ai.busy||Boolean(ai.failed);
+  $('ai-compose').setAttribute('aria-busy',String(ai.busy));
+  $('ai-count').hidden=aiInput.value.length < 3000;
+  $('ai-count').textContent=aiInput.value.length+' / '+aiInput.maxLength;
+}
+async function aiLoad(){
+  if(ai.loading) return;
+  ai.error=''; ai.loading=true; aiControls();
+  try {
+    adoptAIStatus(await invoke('ai_status'));
+  } catch(error){
+    ai.error=aiError(error,'读取 AI 配置失败。请再试一次。');
+  } finally{
+    ai.loading=false; aiControls();
+  }
+}
+function aiEnter(){
+  if(!ai.status&&!ai.loading&&!ai.error) void aiLoad();
+  aiControls();
+}
+function aiKeyModal(){
+  const configured=Boolean(ai.status?.configured);
+  show('DeepSeek API 设置',
+    '<p class="note">密钥只在当前应用会话使用，退出后清除。</p>'+
+    '<label>DeepSeek API Key<input id="ai-key-input" name="key" type="password" placeholder="'+(configured?'输入新密钥以替换':'粘贴 API Key')+'" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="256" required autofocus></label>'+
+    (configured?'<div class="ai-key-meta"><span class="note">本次会话已有密钥，不会回显。</span><button id="ai-remove" type="button" class="light-link">移除密钥</button></div>':''),
+    configured?'替换密钥':'启用',async form=>{
+      const key=String(form.get('key')??'').trim();
+      if(!key) throw Error('请输入 DeepSeek API Key。');
+      try {
+        adoptAIStatus(await invoke('ai_set_key',{key}));
+      } catch(error) {
+        throw Error(aiError(error,'无法配置 API Key。'));
+      }
+      $('ai-key-input').value='';
+      ai.error='';aiControls();tell('本次会话已配置 DeepSeek');
+    });
+  $('ai-remove')?.addEventListener('click',()=>{
+    if(state.busy) return;
+    $('ai-key-input').value='';
+    show('移除当前会话的密钥？','<p class="note">移除后无法继续发送消息，已显示的内容会保留到你退出或新建对话。</p>','移除密钥',async()=>{
+      try {
+        adoptAIStatus(await invoke('ai_set_key',{key:''}));
+      } catch(error) {
+        throw Error(aiError(error,'无法移除 API Key。'));
+      }
+      ai.error='';aiControls();tell('已移除当前会话的 DeepSeek 密钥');
+    });
+  });
+}
+function aiAddTurn(role,text){
+  const article=document.createElement('article');
+  article.className='ai-turn '+(role==='assistant'?'ai-assistant':'ai-user');
+  const roleLabel=document.createElement('header');
+  const author=document.createElement('span');
+  author.textContent=role==='assistant'?'DeepSeek':'你';
+  roleLabel.append(author);
+  if(role==='assistant'){
+    const copy=document.createElement('button');
+    copy.className='ai-copy';copy.type='button';copy.textContent='复制';
+    copy.addEventListener('click',async()=>{
+      try{
+        await navigator.clipboard.writeText(text);
+        $('ai-copy-status').textContent='已复制回答';tell('已复制回答');
+      } catch {
+        tell('无法复制。可选择回答文字后手动复制。',true);
+      }
+    });
+    roleLabel.append(copy);
+  }
+  const body=document.createElement('p');
+  body.textContent=text;
+  article.append(roleLabel,body);
+  aiTranscript.append(article);
+}
+function aiClear(){
+  ai.history=[]; ai.failed=''; aiInput.value='';
+  aiTranscript.replaceChildren();aiControls();aiScroll.scrollTop=0;aiInput.focus();
+}
+function aiNew(){
+  if(!ai.history.length&&!aiInput.value){aiClear();return;}
+  show('新建对话？','<p class="note">当前对话和未发送的草稿会清空，API 设置不变。</p>','新建对话',async()=>{aiClear();});
+}
+function aiBottom(){
+  requestAnimationFrame(()=>{if(state.page==='ai')aiScroll.scrollTop=aiScroll.scrollHeight;});
+}
+function aiWire(){
+  // Keep complete pairs and the latest question within the native request budget.
+  const encode=new TextEncoder();
+  const scoped=({role,content})=>({role,content:[...content.trim()].slice(0,4000).join('')});
+  const wire=[scoped(ai.history.at(-1))];
+  let bytes=encode.encode(wire[0].content).length;
+  for(let index=ai.history.length-3;index>=0&&wire.length<11;index-=2){
+    const user=scoped(ai.history[index]), answer=scoped(ai.history[index+1]);
+    const extra=encode.encode(user.content).length+encode.encode(answer.content).length;
+    if(bytes+extra>90_000)break;
+    bytes+=extra;wire.unshift(user,answer);
+  }
+  return wire;
+}
+async function askAI(retry=false){
+  if(!ai.status?.configured||!ai.model||ai.busy||(!retry&&ai.failed))return;
+  if(!retry){
+    const question=aiInput.value.trim();
+    if(!question)return;
+    ai.history.push({role:'user',content:question});
+    aiInput.value='';aiAddTurn('user',question);
+  } else if(!ai.failed||ai.history.at(-1)?.role!=='user')return;
+  ai.failed='';ai.busy=true;aiControls();aiBottom();
+  try {
+    const reply=await invoke('ai_chat',{model:ai.model,messages:aiWire()});
+    if(typeof reply?.text!=='string'||!reply.text.trim())throw Error('DeepSeek 没有返回文字，请重试。');
+    ai.history.push({role:'assistant',content:reply.text});
+    aiAddTurn('assistant',reply.text);
+  } catch(error){
+    ai.failed=aiError(error,'未收到回复。你可以重试。');
+  } finally{
+    ai.busy=false;aiControls();aiBottom();
+    if(state.page==='ai'&&!modal.open && document.activeElement===document.body){
+      (ai.failed?$('ai-retry'):aiInput).focus({preventScroll:true});
+    }
+  }
+}
+function aiEdit(){
+  if(ai.busy||!ai.failed||ai.history.at(-1)?.role!=='user')return;
+  aiInput.value=ai.history.pop().content; aiTranscript.lastElementChild?.remove();
+  ai.failed='';aiControls();aiInput.focus();aiInput.setSelectionRange(aiInput.value.length,aiInput.value.length);
+}
+$('ai-key').onclick=aiKeyModal;$('ai-new').onclick=aiNew;
+$('ai-config-action').onclick=()=>ai.error?void aiLoad():aiKeyModal();
+$('ai-model').onchange=e=>{ai.model=e.target.value;aiControls();};
+$('ai-retry').onclick=()=>void askAI(true);$('ai-edit').onclick=aiEdit;
+aiInput.addEventListener('input',aiControls);
+aiInput.addEventListener('keydown',e=>{
+  if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)&&!e.isComposing){e.preventDefault();void askAI();}
+});
+$('ai-compose').onsubmit=e=>{e.preventDefault();void askAI();};
+document.querySelector('.ai-starters').onclick=e=>{
+  const k=e.target.closest('[data-ai-starter]')?.dataset.aiStarter;
+  if(!k||!Object.hasOwn(aiStarter,k))return;
+  if(!aiInput.value.trim())aiInput.value=aiStarter[k];
+  aiControls();aiInput.focus();aiInput.setSelectionRange(aiInput.value.length,aiInput.value.length);
+};
+modal.addEventListener('close',()=>{
+  const key=$('ai-key-input');if(key)key.value='';
+});
 if(bridge){
   check(bridge.event.listen('coursemanager-files',e=>assign(e.payload)));
   check(bridge.event.listen('coursemanager-error',e=>tell(e.payload,true)));

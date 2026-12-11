@@ -6,7 +6,7 @@ for(let y=0;y<n;y++)for(let x=0;x<n;x++){
  const k=y*(n*4+1)+1+x*4, s=sdRect(x-128,y-128,46,112);
  const mask=Math.round(255*Math.max(0,Math.min(1,0.5-s)));
  const stroke=Math.max(0,Math.min(1,7-Math.min(segment(x,y,79,65,151,65),segment(x,y,151,65,177,90),segment(x,y,177,90,177,185),segment(x,y,177,185,79,185),segment(x,y,79,185,79,65),segment(x,y,80,147,175,147),segment(x,y,104,106,149,106))));
- const colors=[18+10*y/255,105-28*y/255,80-15*y/255];
+ const colors=[88-20*y/255,76-18*y/255,158-24*y/255];
  for(let c=0;c<3;c++)pixels[k+c]=Math.round(colors[c]*(1-stroke)+242*stroke);
  pixels[k+3]=mask;
 }

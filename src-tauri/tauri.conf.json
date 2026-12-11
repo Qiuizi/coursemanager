@@ -1,6 +1,6 @@
 {
   "productName": "CourseManager",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "identifier": "cn.qiuizi.coursemanager",
   "build": {
     "frontendDist": "../ui"
@@ -23,7 +23,10 @@
     ]
   },
   "bundle": {
-    "active": false,
+    "active": true,
+    "targets": ["nsis"],
+    "shortDescription": "A local workspace for courses, files and deadlines.",
+    "windows": {"nsis": {"installMode": "currentUser"}},
     "icon": [
       "icons/icon.ico",
       "icons/icon.png"

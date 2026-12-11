@@ -17,9 +17,13 @@ jobs:
       - run: cargo fmt --manifest-path core/Cargo.toml -- --check
       - run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
       - run: cargo test --manifest-path core/Cargo.toml --locked
-      - run: cargo build --manifest-path src-tauri/Cargo.toml --release --locked
+      - run: cargo test --manifest-path src-tauri/Cargo.toml --release --locked
+      - run: pwsh -NoProfile -File scripts/package-windows.ps1
       - uses: actions/upload-artifact@v4
         with:
           name: CourseManager-Windows-x64
-          path: src-tauri/target/release/coursemanager.exe
+          path: |
+            release/*/*-Setup.exe
+            release/*/*-Portable.zip
+            release/*/SHA256SUMS.txt
           if-no-files-found: error

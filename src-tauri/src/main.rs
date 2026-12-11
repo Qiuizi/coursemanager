@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod ai;
 use coursemanager_core::{
     intake, scan_legacy, ImportResult, LegacyCandidate, LegacyPreview, Snapshot, Store,
 };
@@ -270,6 +271,7 @@ fn locate_home(app: AppHandle) -> R<()> {
 }
 fn main() {
     tauri::Builder::default()
+        .manage(ai::AiState::default())
         .setup(|app| {
             let root = std::env::var_os("COURSEMANAGER_HOME")
                 .map(PathBuf::from)
@@ -309,7 +311,10 @@ fn main() {
             import_legacy,
             refresh_legacy,
             locate_asset,
-            locate_home
+            locate_home,
+            ai::ai_status,
+            ai::ai_set_key,
+            ai::ai_chat
         ])
         .run(tauri::generate_context!())
         .unwrap_or_else(|e| {
