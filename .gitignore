@@ -1,0 +1,8 @@
+/core/target/
+/src-tauri/target/
+/src-tauri/gen/
+/release/
+/.temp/
+*.log
+.env*
+coursemanager.json

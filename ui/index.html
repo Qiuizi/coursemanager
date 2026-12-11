@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>CourseManager</title>
+<link rel="stylesheet" href="./app.css">
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar" aria-label="课程导航">
+    <header class="brand"><span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 5.5h8.5A3.5 3.5 0 0 1 18 9v9H8a2 2 0 0 1-2-2zM6 15h12M10 9h4"/></svg></span><span>CourseManager</span></header>
+    <nav id="tabs" class="tabs" aria-label="工作台">
+      <button data-go="dashboard"><span aria-hidden="true">◈</span> 总览</button>
+      <button data-go="materials"><span aria-hidden="true">▤</span> 资料</button>
+      <button data-go="tasks"><span aria-hidden="true">✓</span> 待办</button>
+    </nav>
+    <div class="section-title"><h2>我的课程</h2><button type="button" class="icon-button" id="new-sem" aria-label="新建学期" title="新建学期">＋</button></div>
+    <nav id="courses" class="courses" aria-label="我的课程"></nav>
+    <div class="sidebar-bottom">
+      <button id="legacy" type="button" class="quiet-button">导入旧课程结构</button>
+      <button id="locate-home" type="button" class="quiet-button">打开资料库目录 ↗</button>
+    </div>
+  </aside>
+  <main>
+    <header class="top"><div id="scope" class="breadcrumb">工作台</div>
+      <div class="top-actions">
+        <label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="搜索资料、待办…" aria-label="搜索资料和待办"></label>
+        <button id="pick" class="primary" type="button">＋ 收资料</button>
+      </div>
+    </header>
+    <div id="content" class="content"></div>
+  </main>
+</div>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+<dialog id="modal" aria-labelledby="modal-title">
+  <form id="modal-form">
+    <div class="modal-head"><h2 id="modal-title"></h2><button type="button" class="icon-button" id="close" aria-label="关闭">×</button></div>
+    <div id="fields" class="fields"></div>
+    <p id="modal-error" role="alert" hidden></p>
+    <footer><button type="button" class="button" id="cancel">取消</button><button id="confirm" type="submit" class="primary">确定</button></footer>
+  </form>
+</dialog>
+<script src="./app.js" defer></script>
+</body>
+</html>
